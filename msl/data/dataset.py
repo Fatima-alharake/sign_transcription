@@ -1,21 +1,11 @@
-"""Datasets over landmark sequences.
+"""Synthetic dataset for smoke testing landmark sequences.
 
-Two sources, matching spec S3a:
-
-* `SyntheticLandmarkDataset` -- random tensors of the correct shape, no files.
-  This is the only source Milestone 0 uses.
-* `LandmarkClipDataset` -- real extracted clips, lazily memory-mapped from
-  cached .npy. Stubbed until Milestone 2, but the loading contract is fixed
-  here so the training loop never has to change.
-
-Memory discipline (16GB machine, typically ~90% committed): neither dataset
-ever materialises the corpus. Items are produced one at a time in __getitem__
-and nothing is cached across calls.
+Memory discipline (16GB machine, typically ~90% committed): the dataset never
+materialises the corpus. Items are produced one at a time in __getitem__ and
+nothing is cached across calls.
 """
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -66,26 +56,6 @@ class SyntheticLandmarkDataset(Dataset[tuple[torch.Tensor, int]]):
         x = rng.standard_normal((self.seq_len, self.n_features), dtype=np.float32)
         y = int(rng.integers(self.num_classes))
         return torch.from_numpy(x), y
-
-
-class LandmarkClipDataset(Dataset[tuple[torch.Tensor, int]]):
-    """Real clips, read lazily from the .npy landmark cache.
-
-    Not implemented until Milestone 2. The contract is fixed now:
-
-    * one .npy per clip, path resolved from manifest.csv;
-    * opened with `np.load(..., mmap_mode="r")` so only the frames actually
-      touched are paged in -- never load a whole video or the whole dataset;
-    * resampled to `seq_len` frames and copied to a small owned array before
-      returning, so the memory map does not outlive the call;
-    * augmentation applied per item inside the worker process.
-    """
-
-    def __init__(self, manifest_path: str | Path, cfg: ExperimentConfig) -> None:
-        raise NotImplementedError(
-            "real-data path lands in Milestone 2; Milestone 0 is synthetic-only. "
-            "Use SyntheticLandmarkDataset or pass --synthetic."
-        )
 
 
 def build_synthetic_loaders(

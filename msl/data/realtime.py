@@ -330,7 +330,7 @@ def run_webcam(
                         controls_text="[Q] Quit",
                     )
 
-                cv2.imshow("MSL Live Sign Recognition", preview)
+                cv2.imshow("ASL Live Sign Recognition", preview)
                 key = cv2.waitKey(1)
                 if _should_quit(key):
                     break

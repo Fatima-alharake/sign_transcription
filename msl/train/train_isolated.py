@@ -223,7 +223,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--arch",
-        choices=["transformer", "bilstm", "tcn", "stgcn"],
+        choices=["transformer", "bilstm", "tcn"],
         default=None,
         help="override the architecture in the config",
     )

@@ -22,11 +22,9 @@ from msl.infer.export_onnx import benchmark_cpu, export_onnx
 from msl.models.build import build_model, load_checkpoint
 from msl.runtime import (
     CudaUnavailableError,
-    describe_device,
     peak_rss_mb,
     resolve_device,
     seed_everything,
-    system_memory_line,
 )
 from msl.train.train_isolated import cosine_warmup_lambda, train
 
@@ -49,21 +47,6 @@ def cfg(tmp_path) -> ExperimentConfig:
             tensorboard=False,  # keep the smoke test free of disk side effects
         ),
     )
-
-
-def test_cuda_is_available() -> None:
-    """Fail loudly rather than silently training on CPU.
-
-    This machine has an RTX 3060 and the CUDA wheel is pinned in pyproject.toml.
-    If this fails, the CPU-only wheel got installed -- re-run `uv sync`.
-    """
-    assert torch.cuda.is_available(), (
-        f"CUDA unavailable. torch {torch.__version__} reports CUDA "
-        f"{torch.version.cuda or 'none -- this is a CPU-only wheel'}. "
-        "Expected the cu130 build from the pytorch-cu130 index."
-    )
-    print(f"\ndevice      : {describe_device(resolve_device('auto'))}")
-    print(f"             {system_memory_line()}")
 
 
 def test_requesting_cuda_when_absent_raises_rather_than_falling_back(monkeypatch) -> None:

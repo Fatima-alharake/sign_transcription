@@ -1,0 +1,50 @@
+# WLASL100 TCN + SupCon ASL classifier (100 classes, velocity features, mirror aug).
+
+feature:
+  use_z: false
+  use_velocity: true
+  seq_len: 64
+
+model:
+  arch: tcn
+  d_model: 128
+  n_layers: 4
+  n_heads: 4
+  ffn_dim: 256
+  dropout: 0.3
+  tcn_kernel_size: 5
+  proj_dim: 128
+
+train:
+  batch_size: 32
+  lr: 0.001
+  weight_decay: 0.01
+  max_steps: 2400
+  warmup_steps: 200
+  label_smoothing: 0.1
+  grad_clip: 1.0
+  eval_every: 50
+  patience: 16
+  early_stopping: false
+  seed: 1234
+  num_workers: 0
+  contrastive_weight: 0.15
+  contrastive_temp: 0.07
+  out_dir: checkpoints/wlasl100_tcn_supcon
+  log_dir: runs/wlasl100_tcn_supcon
+  tensorboard: false
+
+data:
+  data_root: data
+
+augment:
+  enabled: true
+  speed_min: 0.85
+  speed_max: 1.15
+  frame_dropout: 0.04
+  rotation_degrees: 8.0
+  scale_min: 0.92
+  scale_max: 1.08
+  joint_noise_std: 0.008
+  mirror: true
+  mirror_p: 0.5

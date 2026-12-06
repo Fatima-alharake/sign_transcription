@@ -36,12 +36,3 @@ class ProjectionHead(nn.Module):
 
     def forward(self, embedding: Tensor) -> Tensor:
         return self.net(embedding)
-
-
-class CTCHead(nn.Module):
-    def __init__(self, d_model: int, num_classes: int) -> None:
-        super().__init__()
-        raise NotImplementedError(
-            "CTC head lands in Milestone 8 (continuous signing). Milestone 0 "
-            "covers isolated recognition only."
-        )

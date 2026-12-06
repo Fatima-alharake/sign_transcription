@@ -11,7 +11,6 @@ import torch
 from msl.config import ExperimentConfig, ModelConfig
 from msl.models.build import build_model, load_backbone_only, save_checkpoint
 from msl.models.encoder import build_backbone
-from msl.models.heads import CTCHead
 
 ARCHS = ["transformer", "bilstm", "tcn"]
 
@@ -131,13 +130,6 @@ def test_checkpoint_write_leaves_no_temp_file(cfg: ExperimentConfig, tmp_path) -
 def test_unknown_arch_names_the_valid_options(cfg: ExperimentConfig) -> None:
     with pytest.raises(ValueError, match="bilstm"):
         build_backbone(10, replace(cfg.model, arch="resnet"), cfg.feature.seq_len)
-
-
-def test_deferred_components_fail_with_a_milestone_pointer(cfg: ExperimentConfig) -> None:
-    with pytest.raises(NotImplementedError, match="Milestone 4"):
-        build_backbone(10, replace(cfg.model, arch="stgcn"), cfg.feature.seq_len)
-    with pytest.raises(NotImplementedError, match="Milestone 8"):
-        CTCHead(d_model=32, num_classes=4)
 
 
 def test_config_rejects_unknown_keys() -> None:

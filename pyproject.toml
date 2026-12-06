@@ -1,7 +1,7 @@
 [project]
 name = "msl"
 version = "0.1.0"
-description = "Mongolian Sign Language recognition and translation"
+description = "Real-time American Sign Language (ASL) recognition"
 requires-python = "==3.11.*"
 dependencies = [
     "numpy>=1.26",

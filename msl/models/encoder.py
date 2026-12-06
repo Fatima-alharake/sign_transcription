@@ -155,26 +155,10 @@ class TCNBackbone(SequenceBackbone):
         return self.norm(h.mean(dim=2))
 
 
-class STGCNBackbone(SequenceBackbone):
-    """Spatio-temporal graph conv over the hand/body skeleton. Stub.
-
-    Deferred to Milestone 4: it needs a real adjacency matrix over the landmark
-    graph, which only exists once extract.py pins the joint ordering.
-    """
-
-    def __init__(self, n_features: int, cfg: ModelConfig, seq_len: int) -> None:
-        super().__init__()
-        raise NotImplementedError(
-            "ST-GCN is stubbed until Milestone 4 (needs the skeleton adjacency "
-            "from extract.py). Use --arch transformer, bilstm or tcn."
-        )
-
-
 ARCHITECTURES: dict[str, type[SequenceBackbone]] = {
     "transformer": TransformerBackbone,
     "bilstm": BiLSTMBackbone,
     "tcn": TCNBackbone,
-    "stgcn": STGCNBackbone,
 }
 
 

@@ -8,7 +8,6 @@ import torch
 
 from msl.config import ExperimentConfig
 from msl.data.dataset import (
-    LandmarkClipDataset,
     SyntheticLandmarkDataset,
     build_synthetic_loaders,
 )
@@ -105,11 +104,6 @@ def test_train_and_val_are_disjoint(cfg: ExperimentConfig) -> None:
     first_train = train_loader.dataset[0][0]
     first_val = val_loader.dataset[0][0]
     assert not torch.equal(first_train, first_val)
-
-
-def test_real_data_path_is_an_explicit_stub(cfg: ExperimentConfig) -> None:
-    with pytest.raises(NotImplementedError, match="Milestone 2"):
-        LandmarkClipDataset("manifest.csv", cfg)
 
 
 # --- vocabulary ------------------------------------------------------------
