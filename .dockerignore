@@ -1,0 +1,13 @@
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+runs/
+tests/
+checkpoints/wlasl12_*
+checkpoints/**/*.pt
+checkpoints/**/*.pth
+assets/

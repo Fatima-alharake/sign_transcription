@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -9,13 +10,16 @@ from msl.config import ExperimentConfig, ModelConfig
 from msl.data import landmarks as lm
 from msl.data.extract import FrameLandmarks
 from msl.data.realtime import _mirror_landmarks, _should_clear, _should_quit
+from msl.infer.export_onnx import export_onnx
 from msl.infer.realtime import (
     MotionGate,
+    OnnxSignPredictor,
     SignPrediction,
     SubtitleAccumulator,
     WlaslSignPredictor,
     prepare_window,
 )
+from msl.infer.retrieval import SignRetrievalGallery
 from msl.models.build import build_model, save_checkpoint
 
 
@@ -202,4 +206,62 @@ def test_subtitle_accumulator_idle_timeout() -> None:
     # Exceeds idle timeout (>= 2.0s since last active) -> auto clears
     acc.update(None, is_active=False, current_time=3.5)
     assert acc.get_text() == ""
+
+
+def test_onnx_predictor_loads_and_predicts(tmp_path: Path) -> None:
+    cfg = ExperimentConfig()
+    cfg = ExperimentConfig(
+        feature=cfg.feature,
+        model=ModelConfig(
+            arch="tcn",
+            d_model=16,
+            n_layers=1,
+            n_heads=2,
+            ffn_dim=32,
+            dropout=0.0,
+            tcn_kernel_size=3,
+        ),
+        train=cfg.train,
+        data=cfg.data,
+        synthetic=cfg.synthetic,
+        augment=cfg.augment,
+    )
+    model = build_model(cfg, num_classes=2)
+    ckpt_path = tmp_path / "best.pt"
+    save_checkpoint(ckpt_path, model, cfg, ["BOOK", "DRINK"], 1, 0.5)
+    onnx_path = export_onnx(ckpt_path, tmp_path / "model.onnx", verify=True)
+
+    meta_path = tmp_path / "model.json"
+    meta_path.write_text(
+        json.dumps({"config": cfg.to_dict(), "glosses": ["BOOK", "DRINK"]}),
+        encoding="utf-8",
+    )
+
+    gallery = SignRetrievalGallery(
+        embeddings=np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32),
+        video_ids=["v0", "v1"],
+        glosses=["BOOK", "DRINK"],
+        gloss_ids=[0, 1],
+        signer_ids=["s0", "s1"],
+    )
+    gallery_path = gallery.save(tmp_path / "gallery.npz")
+
+    predictor = OnnxSignPredictor(
+        onnx_path,
+        meta_path,
+        gallery_path=gallery_path,
+        fps=30,
+    )
+    preds, max_sim, is_oov = predictor.predict_with_status(
+        [_visible_pose()] * predictor.window_frames,
+        width=640,
+        height=480,
+        top_k=2,
+    )
+
+    assert preds is not None
+    assert {p.gloss for p in preds} == {"BOOK", "DRINK"}
+    assert max_sim is None
+    assert is_oov is False
+
 

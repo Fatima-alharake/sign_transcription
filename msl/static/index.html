@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASL Live Sign Recognition</title>
+  <style>
+    :root {
+      --bg: #fcfcfb;
+      --card: #ffffff;
+      --border: #e6e5e1;
+      --text: #0b0b0b;
+      --muted: #52514e;
+      --accent: #2a78d6;
+      --green: #1baf7a;
+      --amber: #eb6834;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px;
+      gap: 18px;
+    }
+    header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; }
+    .controls { display: flex; gap: 10px; }
+    button {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .layout {
+      width: 100%;
+      max-width: 960px;
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 780px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .video-card {
+      position: relative;
+      background: #141413;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
+      box-shadow: 0 1px 3px rgba(11, 11, 11, 0.05);
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    .pill {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(252, 252, 251, 0.94);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 1px 2px rgba(11, 11, 11, 0.06);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.active { background: var(--green); }
+    .dot.oov { background: var(--amber); }
+    .subtitle-bar {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      background: rgba(252, 252, 251, 0.95);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 1.05rem;
+      font-weight: 500;
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 2px 6px rgba(11, 11, 11, 0.08);
+    }
+    .cc-tag { color: var(--green); font-weight: 700; font-size: 0.85rem; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 1px 3px rgba(11, 11, 11, 0.04);
+    }
+    .panel h2 { font-size: 0.95rem; color: var(--muted); font-weight: 600; }
+    .cand { display: flex; flex-direction: column; gap: 5px; }
+    .cand-row { display: flex; justify-content: space-between; font-size: 0.92rem; font-weight: 500; }
+    .bar-bg {
+      height: 8px;
+      background: #efeeea;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.12s ease;
+    }
+    .meta { font-size: 0.8rem; color: var(--muted); margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ASL Live Sign Recognition (WLASL100 ONNX)</h1>
+    <div class="controls">
+      <button id="toggleBtn">Start Camera</button>
+      <button id="clearBtn" class="secondary">Clear Subtitles</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="video-card">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="pill">
+        <span id="dot" class="dot"></span>
+        <span id="statusText">Camera stopped</span>
+      </div>
+      <div class="subtitle-bar">
+        <span class="cc-tag">[CC]</span>
+        <span id="subtitleText" style="color: var(--muted)">Ready — perform signs to translate</span>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <h2>Top-3 Candidates</h2>
+      <div id="candidates" style="color: var(--muted); font-size: 0.9rem;">Waiting for signing...</div>
+      <div id="simText" class="meta">Gallery similarity: —</div>
+    </aside>
+  </main>
+
+  <canvas id="capture" width="480" height="360" style="display:none;"></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("capture");
+    const ctx = canvas.getContext("2d");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const dot = document.getElementById("dot");
+    const statusText = document.getElementById("statusText");
+    const subtitleText = document.getElementById("subtitleText");
+    const candidatesEl = document.getElementById("candidates");
+    const simText = document.getElementById("simText");
+
+    let stream = null;
+    let ws = null;
+    let timer = null;
+    let inFlight = false;
+
+    function updateUI(data) {
+      if (data.subtitle !== undefined) {
+        if (data.subtitle) {
+          subtitleText.textContent = data.subtitle;
+          subtitleText.style.color = "var(--text)";
+        } else {
+          subtitleText.textContent = data.is_active ? "Signing detected..." : "Ready — perform signs to translate";
+          subtitleText.style.color = "var(--muted)";
+        }
+      }
+      if (data.is_active === undefined) return;
+
+      dot.className = "dot" + (data.is_oov ? " oov" : data.is_active ? " active" : "");
+      if (!data.is_active) {
+        statusText.textContent = "IDLE (Resting hands)";
+      } else if (data.collecting) {
+        statusText.textContent = `SIGNING: Collecting ${data.collecting}`;
+      } else if (data.is_oov) {
+        statusText.textContent = "OOV / Unknown sign";
+      } else if (data.predictions && data.predictions.length > 0) {
+        const top = data.predictions[0];
+        statusText.textContent = `SIGNING: ${top.gloss} (${Math.round(top.confidence * 100)}%)`;
+      } else {
+        statusText.textContent = "SIGNING: Gesture active";
+      }
+
+      simText.textContent = data.similarity !== null && data.similarity !== undefined
+        ? `Gallery similarity: ${data.similarity.toFixed(2)}`
+        : "Gallery similarity: —";
+
+      if (data.predictions && data.predictions.length > 0) {
+        candidatesEl.innerHTML = data.predictions.map(p => `
+          <div class="cand">
+            <div class="cand-row">
+              <span>${p.gloss}</span>
+              <span>${Math.round(p.confidence * 100)}%</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${Math.round(p.confidence * 100)}%"></div></div>
+          </div>
+        `).join("");
+      } else {
+        candidatesEl.innerHTML = `<span style="color:var(--muted)">Waiting for signing...</span>`;
+      }
+    }
+
+    function sendFrame() {
+      if (!ws || ws.readyState !== WebSocket.OPEN || inFlight || video.readyState < 2) return;
+      inFlight = true;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(blob => {
+        if (blob && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(blob);
+        } else {
+          inFlight = false;
+        }
+      }, "image/jpeg", 0.75);
+    }
+
+    async function start() {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+      video.srcObject = stream;
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onopen = () => {
+        statusText.textContent = "Connected";
+        timer = setInterval(sendFrame, 66);
+      };
+      ws.onmessage = (evt) => {
+        inFlight = false;
+        updateUI(JSON.parse(evt.data));
+      };
+      ws.onclose = () => stop();
+      toggleBtn.textContent = "Stop Camera";
+    }
+
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (ws) { ws.close(); ws = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      inFlight = false;
+      dot.className = "dot";
+      statusText.textContent = "Camera stopped";
+      toggleBtn.textContent = "Start Camera";
+    }
+
+    toggleBtn.addEventListener("click", () => (stream ? stop() : start()));
+    clearBtn.addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "clear" }));
+      }
+    });
+  </script>
+</body>
+</html>

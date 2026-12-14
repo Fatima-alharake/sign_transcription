@@ -47,6 +47,15 @@ checkpoints/
 runs/
 outputs/
 
+# Keep only the lightweight WLASL100 ONNX inference artifacts for deployment
+!checkpoints/
+checkpoints/*
+!checkpoints/wlasl100_tcn_supcon/
+checkpoints/wlasl100_tcn_supcon/*
+!checkpoints/wlasl100_tcn_supcon/model.onnx
+!checkpoints/wlasl100_tcn_supcon/model.json
+!checkpoints/wlasl100_tcn_supcon/gallery.npz
+
 # Python
 __pycache__/
 *.py[cod]
@@ -68,3 +77,6 @@ data/*
 !data/wlasl/
 data/wlasl/*
 !data/wlasl/download_log_100.csv
+
+# Local explanation HTML notes
+seq_len_64_explanation.html

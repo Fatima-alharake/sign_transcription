@@ -2,14 +2,20 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
-from torch import Tensor
-from torch.utils.data import DataLoader
 
-from msl.models.build import SignClassifier
+if TYPE_CHECKING:  # pragma: no cover
+    import torch
+    from torch import Tensor
+    from msl.models.build import SignClassifier
+
+
+def _to_numpy(arr: Any) -> np.ndarray:
+    if hasattr(arr, "detach"):
+        arr = arr.detach().cpu().numpy()
+    return np.asarray(arr, dtype=np.float32)
 
 
 @dataclass(frozen=True)
@@ -100,12 +106,15 @@ class SignRetrievalGallery:
     @classmethod
     def from_dataset(
         cls,
-        model: SignClassifier,
+        model: "SignClassifier",
         dataset: Any,
-        device: torch.device,
+        device: "torch.device",
         batch_size: int = 32,
         mirror_exemplars: bool = True,
     ) -> SignRetrievalGallery:
+        import torch
+        from torch.utils.data import DataLoader
+
         model.eval()
         embeddings_list: list[np.ndarray] = []
         video_ids: list[str] = []
@@ -181,10 +190,7 @@ class SignRetrievalGallery:
         if len(self) == 0:
             return []
 
-        if isinstance(query_emb, Tensor):
-            query_emb = query_emb.detach().cpu().numpy()
-
-        q = np.asarray(query_emb, dtype=np.float32).reshape(1, -1)
+        q = _to_numpy(query_emb).reshape(1, -1)
         norm = np.linalg.norm(q)
         if norm > 1e-12:
             q = q / norm
@@ -252,10 +258,7 @@ class SignRetrievalGallery:
         if len(self) == 0 or num_classes <= 0:
             return None
 
-        if isinstance(query_emb, Tensor):
-            query_emb = query_emb.detach().cpu().numpy()
-
-        q = np.asarray(query_emb, dtype=np.float32).reshape(1, -1)
+        q = _to_numpy(query_emb).reshape(1, -1)
         norm = np.linalg.norm(q)
         if norm > 1e-12:
             q = q / norm
@@ -304,14 +307,16 @@ class SignRetrievalGallery:
         )
 
 
-@torch.no_grad()
 def evaluate_retrieval(
-    model: SignClassifier,
+    model: "SignClassifier",
     gallery: SignRetrievalGallery,
     query_dataset: Any,
-    device: torch.device,
+    device: "torch.device",
     top_k: int = 5,
 ) -> dict[str, Any]:
+    import torch
+    from torch.utils.data import DataLoader
+
     model.eval()
     loader = DataLoader(
         query_dataset,
@@ -330,40 +335,41 @@ def evaluate_retrieval(
     query_signers = {r["signer_id"] for r in query_dataset.rows}
     signer_disjoint = len(gallery_signers.intersection(query_signers)) == 0
 
-    for idx, (x, y) in enumerate(loader):
-        x = x.to(device)
-        query_label = int(y.item())
-        query_vid = query_dataset.rows[idx]["video_id"]
+    with torch.no_grad():
+        for idx, (x, y) in enumerate(loader):
+            x = x.to(device)
+            query_label = int(y.item())
+            query_vid = query_dataset.rows[idx]["video_id"]
 
-        q_emb = model.embed(x, normalize=True).cpu().numpy()[0]
-        matches = gallery.query(
-            q_emb,
-            top_k=len(gallery),
-            exclude_video_id=query_vid,
-        )
-        if not matches:
-            continue
+            q_emb = model.embed(x, normalize=True).cpu().numpy()[0]
+            matches = gallery.query(
+                q_emb,
+                top_k=len(gallery),
+                exclude_video_id=query_vid,
+            )
+            if not matches:
+                continue
 
-        queries_evaluated += 1
-        if matches[0].gloss_id == query_label:
-            r1_correct += 1
+            queries_evaluated += 1
+            if matches[0].gloss_id == query_label:
+                r1_correct += 1
 
-        top5_gloss_ids = [m.gloss_id for m in matches[: min(5, len(matches))]]
-        if query_label in top5_gloss_ids:
-            r5_correct += 1
+            top5_gloss_ids = [m.gloss_id for m in matches[: min(5, len(matches))]]
+            if query_label in top5_gloss_ids:
+                r5_correct += 1
 
-        first_rank: int | None = None
-        n_rel = 0
-        precisions: list[float] = []
-        for rank_idx, m in enumerate(matches, start=1):
-            if m.gloss_id == query_label:
-                n_rel += 1
-                precisions.append(n_rel / rank_idx)
-                if first_rank is None:
-                    first_rank = rank_idx
+            first_rank: int | None = None
+            n_rel = 0
+            precisions: list[float] = []
+            for rank_idx, m in enumerate(matches, start=1):
+                if m.gloss_id == query_label:
+                    n_rel += 1
+                    precisions.append(n_rel / rank_idx)
+                    if first_rank is None:
+                        first_rank = rank_idx
 
-        reciprocal_ranks.append(1.0 / first_rank if first_rank is not None else 0.0)
-        average_precisions.append(float(np.mean(precisions)) if precisions else 0.0)
+            reciprocal_ranks.append(1.0 / first_rank if first_rank is not None else 0.0)
+            average_precisions.append(float(np.mean(precisions)) if precisions else 0.0)
 
     n_q = max(1, queries_evaluated)
     return {

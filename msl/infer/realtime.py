@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+import json
 from pathlib import Path
 from typing import Sequence
 
 import numpy as np
-import torch
 
 from msl.config import ExperimentConfig
 from msl.data import landmarks as lm
 from msl.data.extract import FrameLandmarks, normalise_frame
 from msl.data.vocab import Vocab
 from msl.data.wlasl_loader import DEFAULT_MIN_POSE_RATE, resample
-from msl.models.build import build_model, load_checkpoint
-from msl.runtime import resolve_device
+from msl.infer.retrieval import SignRetrievalGallery
 
 
 @dataclass(frozen=True)
@@ -244,6 +243,9 @@ class WlaslSignPredictor:
         if window_seconds <= 0:
             raise ValueError("window_seconds must be positive")
 
+        from msl.models.build import build_model, load_checkpoint
+        from msl.runtime import resolve_device
+
         self.device = resolve_device(device)
         checkpoint = load_checkpoint(checkpoint_path, map_location=str(self.device))
         raw_config = checkpoint.get("config")
@@ -291,6 +293,8 @@ class WlaslSignPredictor:
         if sequence is None:
             return None
 
+        import torch
+
         batch = torch.from_numpy(sequence).unsqueeze(0).to(self.device)
         with torch.inference_mode():
             probabilities = self.model(batch)[0].softmax(dim=0)
@@ -302,3 +306,133 @@ class WlaslSignPredictor:
             )
             for score, index in zip(scores.cpu().tolist(), indices.cpu().tolist())
         ]
+
+
+def _softmax(logits: np.ndarray) -> np.ndarray:
+    shifted = logits - np.max(logits)
+    exp = np.exp(shifted)
+    return exp / (np.sum(exp) + 1e-12)
+
+
+class OnnxSignPredictor:
+    """CPU ONNX Runtime predictor with optional gallery-based OOV rejection."""
+
+    def __init__(
+        self,
+        onnx_path: str | Path,
+        metadata_path: str | Path | None = None,
+        gallery_path: str | Path | None = None,
+        *,
+        fps: float = 30.0,
+        window_seconds: float = 2.5,
+        oov_threshold: float = 0.50,
+    ) -> None:
+        import onnxruntime as ort
+
+        onnx_path = Path(onnx_path)
+        if not onnx_path.is_file():
+            raise FileNotFoundError(f"ONNX model not found: {onnx_path}")
+        if window_seconds <= 0:
+            raise ValueError("window_seconds must be positive")
+
+        meta_path = Path(metadata_path) if metadata_path else onnx_path.with_suffix(".json")
+        if not meta_path.is_file():
+            raise FileNotFoundError(f"model metadata not found: {meta_path}")
+
+        raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        raw_config = raw_meta["config"]
+        if isinstance(raw_config, str):
+            raw_config = json.loads(raw_config)
+        raw_glosses = raw_meta["glosses"]
+        if isinstance(raw_glosses, str):
+            raw_glosses = json.loads(raw_glosses)
+
+        self.cfg = ExperimentConfig.from_dict(raw_config)
+        self.vocab = Vocab(list(raw_glosses))
+        self.oov_threshold = float(oov_threshold)
+
+        self.session = ort.InferenceSession(
+            str(onnx_path),
+            providers=["CPUExecutionProvider"],
+        )
+        self.input_name = self.session.get_inputs()[0].name
+        self.output_names = [o.name for o in self.session.get_outputs()]
+
+        self.gallery: SignRetrievalGallery | None = None
+        if gallery_path is not None:
+            gp = Path(gallery_path)
+            if gp.is_file():
+                self.gallery = SignRetrievalGallery.load(gp)
+
+        fps = fps if np.isfinite(fps) and fps > 0 else 30.0
+        self.window_frames = max(
+            self.cfg.feature.seq_len,
+            round(fps * window_seconds),
+        )
+        self.prediction_interval = max(1, round(fps / 4))
+
+    def predict_with_status(
+        self,
+        frames: Sequence[FrameLandmarks],
+        *,
+        width: int,
+        height: int,
+        min_pose_rate: float = DEFAULT_MIN_POSE_RATE,
+        top_k: int = 3,
+    ) -> tuple[list[SignPrediction] | None, float | None, bool]:
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1")
+        if len(frames) < self.window_frames:
+            return None, None, False
+
+        sequence = prepare_window(
+            frames,
+            self.cfg,
+            width=width,
+            height=height,
+            min_pose_rate=min_pose_rate,
+        )
+        if sequence is None:
+            return None, None, False
+
+        batch = sequence[None, :, :].astype(np.float32, copy=False)
+        outputs = self.session.run(self.output_names, {self.input_name: batch})
+        logits = outputs[0][0]
+        probs = _softmax(logits)
+
+        max_sim: float | None = None
+        is_oov = False
+        if self.gallery is not None and len(outputs) > 1 and len(self.gallery) > 0:
+            emb = outputs[1][0]
+            matches = self.gallery.query(emb, top_k=1)
+            if matches:
+                max_sim = float(matches[0].score)
+                is_oov = max_sim < self.oov_threshold
+
+        k = min(top_k, len(self.vocab))
+        top_indices = np.argsort(probs)[::-1][:k]
+        preds = [
+            SignPrediction(self.vocab.to_gloss(int(i)), float(probs[i]))
+            for i in top_indices
+        ]
+        return preds, max_sim, is_oov
+
+    def predict(
+        self,
+        frames: Sequence[FrameLandmarks],
+        *,
+        width: int,
+        height: int,
+        min_pose_rate: float = DEFAULT_MIN_POSE_RATE,
+        top_k: int = 3,
+    ) -> list[SignPrediction] | None:
+        preds, _, is_oov = self.predict_with_status(
+            frames,
+            width=width,
+            height=height,
+            min_pose_rate=min_pose_rate,
+            top_k=top_k,
+        )
+        if preds is None or is_oov:
+            return [] if is_oov else None
+        return preds
