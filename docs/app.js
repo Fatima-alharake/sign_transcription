@@ -594,6 +594,16 @@ function processFrame() {
   els.bufferVal.textContent = `${frameBuffer.length} / ${windowFrames}`;
 
   frameCounter += 1;
+  if (!isActive) {
+    subtitles.update(null, false, nowMs / 1000);
+    syncSubtitleDisplay();
+    if (!els.predictions.querySelector(".empty-state")) {
+      els.predictions.innerHTML = '<div class="empty-state">Waiting for signing motion…</div>';
+      els.latencyVal.textContent = "—";
+    }
+    return;
+  }
+
   if (
     frameBuffer.length >= seqLen &&
     frameCounter % 4 === 0 &&
@@ -604,6 +614,17 @@ function processFrame() {
     if (poseRate >= 0.5) {
       runInference(frameBuffer.slice(), isActive, nowMs / 1000);
     }
+  }
+}
+
+function syncSubtitleDisplay() {
+  const text = subtitles.getText();
+  if (text) {
+    els.subtitleText.textContent = text;
+    els.subtitleText.classList.remove("placeholder");
+  } else {
+    els.subtitleText.textContent = "Sign in front of the camera…";
+    els.subtitleText.classList.add("placeholder");
   }
 }
 
@@ -634,14 +655,7 @@ async function runInference(framesSnapshot, isActive, nowSec) {
     renderPredictions(top3);
 
     subtitles.update(top3, isActive, nowSec);
-    const text = subtitles.getText();
-    if (text) {
-      els.subtitleText.textContent = text;
-      els.subtitleText.classList.remove("placeholder");
-    } else {
-      els.subtitleText.textContent = "Sign in front of the camera…";
-      els.subtitleText.classList.add("placeholder");
-    }
+    syncSubtitleDisplay();
   } catch (err) {
     console.error("ONNX inference error:", err);
   } finally {
