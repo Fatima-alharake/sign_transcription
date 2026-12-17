@@ -37,6 +37,7 @@
           </div>
           <div class="subtitle-bar" id="subtitle-bar">
             <span id="subtitle-text" class="placeholder">Start webcam or upload a clip to begin…</span>
+            <span id="subtitle-raw" class="subtitle-raw"></span>
           </div>
         </div>
 
@@ -47,6 +48,10 @@
             <input id="file-input" type="file" accept="video/*" hidden />
           </label>
           <button id="btn-clear" class="btn ghost">Clear Subtitles</button>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-english" checked />
+            <span>Natural English</span>
+          </label>
           <label class="toggle">
             <input type="checkbox" id="toggle-skeleton" checked />
             <span>Skeleton</span>

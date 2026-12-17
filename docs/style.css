@@ -210,8 +210,22 @@ body {
   z-index: 2;
   min-height: 46px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+}
+
+.subtitle-raw {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.subtitle-raw:empty {
+  display: none;
 }
 
 .subtitle-bar .placeholder {

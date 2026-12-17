@@ -2,6 +2,7 @@ import {
   FilesetResolver,
   HolisticLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm";
+import { formatGlossesToEnglish } from "./gloss_to_english.js";
 
 // ---------------------------------------------------------------------------
 // Landmark layout constants — mirrored from msl/data/landmarks.py
@@ -393,6 +394,7 @@ const els = {
   btnWebcam: document.getElementById("btn-webcam"),
   fileInput: document.getElementById("file-input"),
   btnClear: document.getElementById("btn-clear"),
+  toggleEnglish: document.getElementById("toggle-english"),
   toggleSkeleton: document.getElementById("toggle-skeleton"),
   toggleMirror: document.getElementById("toggle-mirror"),
   motionChip: document.getElementById("motion-chip"),
@@ -400,6 +402,7 @@ const els = {
   leftHandBadge: document.getElementById("left-hand-badge"),
   rightHandBadge: document.getElementById("right-hand-badge"),
   subtitleText: document.getElementById("subtitle-text"),
+  subtitleRaw: document.getElementById("subtitle-raw"),
   predictions: document.getElementById("predictions"),
   energyVal: document.getElementById("energy-val"),
   energyBar: document.getElementById("energy-bar"),
@@ -618,14 +621,22 @@ function processFrame() {
 }
 
 function syncSubtitleDisplay() {
-  const text = subtitles.getText();
-  if (text) {
-    els.subtitleText.textContent = text;
-    els.subtitleText.classList.remove("placeholder");
-  } else {
+  if (subtitles.words.length === 0) {
     els.subtitleText.textContent = "Sign in front of the camera…";
     els.subtitleText.classList.add("placeholder");
+    els.subtitleRaw.textContent = "";
+    return;
   }
+
+  const rawText = subtitles.getText();
+  if (els.toggleEnglish.checked) {
+    els.subtitleText.textContent = formatGlossesToEnglish(subtitles.words);
+    els.subtitleRaw.textContent = subtitles.words.join(" • ");
+  } else {
+    els.subtitleText.textContent = rawText;
+    els.subtitleRaw.textContent = "";
+  }
+  els.subtitleText.classList.remove("placeholder");
 }
 
 async function runInference(framesSnapshot, isActive, nowSec) {
@@ -684,9 +695,9 @@ els.btnWebcam.addEventListener("click", startWebcam);
 els.fileInput.addEventListener("change", (e) => handleVideoUpload(e.target.files[0]));
 els.btnClear.addEventListener("click", () => {
   subtitles.clear();
-  els.subtitleText.textContent = "Sign in front of the camera…";
-  els.subtitleText.classList.add("placeholder");
+  syncSubtitleDisplay();
 });
+els.toggleEnglish.addEventListener("change", syncSubtitleDisplay);
 els.toggleMirror.addEventListener("change", () => {
   els.viewport.classList.toggle("mirrored", els.toggleMirror.checked);
 });
