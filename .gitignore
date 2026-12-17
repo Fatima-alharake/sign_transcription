@@ -43,6 +43,7 @@ assets/
 *.pth
 *.ckpt
 *.onnx
+!docs/models/model.onnx
 checkpoints/
 runs/
 outputs/

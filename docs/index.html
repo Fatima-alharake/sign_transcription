@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASL Sign Recognition — 100% Browser Inference</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="title-group">
+        <h1>ASL Sign Recognition</h1>
+        <span class="badge">100% Client-Side • MediaPipe + ONNX Web</span>
+      </div>
+      <div class="status-pill" id="status-pill">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">Loading models…</span>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="video-panel">
+        <div class="viewport" id="viewport">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <div class="hud-top">
+            <div class="hud-chip" id="motion-chip">
+              <span class="dot"></span>
+              <span id="motion-label">RESTING</span>
+            </div>
+            <div class="hud-hands">
+              <span class="hand-badge" id="left-hand-badge">L</span>
+              <span class="hand-badge" id="right-hand-badge">R</span>
+            </div>
+          </div>
+          <div class="subtitle-bar" id="subtitle-bar">
+            <span id="subtitle-text" class="placeholder">Start webcam or upload a clip to begin…</span>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="btn-webcam" class="btn primary" disabled>Start Webcam</button>
+          <label class="btn secondary" for="file-input">
+            Upload Video
+            <input id="file-input" type="file" accept="video/*" hidden />
+          </label>
+          <button id="btn-clear" class="btn ghost">Clear Subtitles</button>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-skeleton" checked />
+            <span>Skeleton</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-mirror" checked />
+            <span>Mirror</span>
+          </label>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="card">
+          <h2>Top-3 Predictions</h2>
+          <div id="predictions" class="predictions">
+            <div class="empty-state">Waiting for signing motion…</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Motion &amp; Telemetry</h2>
+          <div class="metric-row">
+            <span>Motion Energy</span>
+            <span id="energy-val">0.000</span>
+          </div>
+          <div class="bar-track">
+            <div id="energy-bar" class="bar-fill"></div>
+          </div>
+          <div class="metric-grid">
+            <div class="metric">
+              <span class="metric-label">Buffer</span>
+              <span class="metric-value" id="buffer-val">0 / 64</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">ONNX Latency</span>
+              <span class="metric-value" id="latency-val">—</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">FPS</span>
+              <span class="metric-value" id="fps-val">—</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Vocabulary</span>
+              <span class="metric-value" id="vocab-val">100</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card info-card">
+          <h2>Zero-Server Deployment</h2>
+          <p>
+            MediaPipe Holistic and the 2.88 MB TCN-SupCon ONNX model run
+            entirely in your browser via WebAssembly — no backend CPU or GPU
+            required.
+          </p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

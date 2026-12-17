@@ -49,3 +49,21 @@ A landmark-based American Sign Language (ASL)  recognition system built on Media
 ```
 
 ---
+
+## Free Browser Deployment (Zero Server CPU)
+
+The `docs/` directory contains a 100% client-side web app powered by `@mediapipe/tasks-vision` (HolisticLandmarker) and `onnxruntime-web` running [model.onnx](docs/models/model.onnx) directly in the browser.
+
+### Run Locally
+```bash
+python -m http.server 8000 -d docs
+```
+Then open `http://localhost:8000`.
+
+### Deploy for Free
+Because all inference runs in the user's browser via WebAssembly, you can host `docs/` with **no server CPU limits**:
+- **GitHub Pages:** Repo Settings → Pages → Deploy from branch `main` → `/docs`.
+- **Cloudflare Pages / Vercel / Netlify:** Set the publish directory to `docs`.
+- **Hugging Face Static Space:** Create a Space with `sdk: static` and upload the contents of `docs/`.
+
+---
