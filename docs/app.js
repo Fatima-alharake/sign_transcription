@@ -54,7 +54,7 @@ class MotionGate {
   constructor({
     motionThreshold = 0.008,
     minActiveFrames = 2,
-    idleFramesThreshold = 8,
+    idleFramesThreshold = 6,
   } = {}) {
     this.motionThreshold = motionThreshold;
     this.minActiveFrames = minActiveFrames;
@@ -183,6 +183,26 @@ class SubtitleAccumulator {
       }
     }
     return null;
+  }
+
+  commitStroke(predictions, currentTimeSec) {
+    if (!predictions || predictions.length === 0) return null;
+    this.lastActiveTime = currentTimeSec;
+    const top = predictions[0];
+    if (top.confidence < this.minConfidence) return null;
+    const sinceCommit = currentTimeSec - this.lastCommittedTime;
+    const isDifferent = top.gloss !== this.lastCommittedWord;
+    if (!isDifferent && sinceCommit < this.cooldownSeconds) return null;
+
+    this.words.push(top.gloss);
+    if (this.words.length > this.maxWords) {
+      this.words.shift();
+    }
+    this.lastCommittedWord = top.gloss;
+    this.lastCommittedTime = currentTimeSec;
+    this.pendingCandidate = null;
+    this.pendingCount = 0;
+    return top.gloss;
   }
 
   clear() {
@@ -423,8 +443,16 @@ let isInferenceBusy = false;
 let lastVideoTime = -1;
 let lastFrameMs = 0;
 let frameCounter = 0;
-let frameBuffer = [];
-let posePresentBuffer = [];
+const PRE_ROLL_FRAMES = 6;
+const MIN_STROKE_FRAMES = 14;
+const MAX_STROKE_FRAMES = 48;
+
+let preRollFrames = [];
+let preRollPose = [];
+let strokeFrames = [];
+let strokePose = [];
+let wasActive = false;
+let pendingStroke = null;
 const motionGate = new MotionGate();
 const subtitles = new SubtitleAccumulator();
 
@@ -480,7 +508,7 @@ async function initModels() {
     ]);
     holistic = landmarker;
 
-    setStatus("Ready (100% in-browser)", "ready");
+    setStatus("Ready", "ready");
     els.btnWebcam.disabled = false;
   } catch (err) {
     console.error(err);
@@ -504,11 +532,16 @@ function stopCurrentSource() {
     URL.revokeObjectURL(els.video.src);
     els.video.removeAttribute("src");
   }
-  frameBuffer = [];
-  posePresentBuffer = [];
+  preRollFrames = [];
+  preRollPose = [];
+  strokeFrames = [];
+  strokePose = [];
+  wasActive = false;
+  pendingStroke = null;
   motionGate.reset();
   lastVideoTime = -1;
   frameCounter = 0;
+  els.bufferVal.textContent = `0 / ${MAX_STROKE_FRAMES}`;
   els.btnWebcam.textContent = "Start Webcam";
 }
 
@@ -573,6 +606,7 @@ function processFrame() {
   if (els.overlay.width !== width || els.overlay.height !== height) {
     els.overlay.width = width;
     els.overlay.height = height;
+    els.viewport.style.aspectRatio = `${width} / ${height}`;
   }
 
   const result = holistic.detectForVideo(video, nowMs);
@@ -601,39 +635,68 @@ function processFrame() {
 
   const minShoulder = modelConfig.data?.min_shoulder_distance ?? 0.001;
   const { vector, posePresent } = normaliseFrame(frame, width, height, minShoulder);
-
-  const seqLen = modelConfig.feature?.seq_len ?? 64;
-  const windowFrames = Math.max(seqLen, 75);
-  frameBuffer.push(vector);
-  posePresentBuffer.push(posePresent ? 1 : 0);
-  if (frameBuffer.length > windowFrames) {
-    frameBuffer.shift();
-    posePresentBuffer.shift();
-  }
-  els.bufferVal.textContent = `${frameBuffer.length} / ${windowFrames}`;
-
+  const poseFlag = posePresent ? 1 : 0;
+  const nowSec = nowMs / 1000;
   frameCounter += 1;
-  if (!isActive) {
-    subtitles.update(null, false, nowMs / 1000);
+
+  if (isActive) {
+    // Clean onset reset: seed active stroke with resting pre-roll only
+    if (!wasActive) {
+      strokeFrames = preRollFrames.slice();
+      strokePose = preRollPose.slice();
+    }
+    strokeFrames.push(vector);
+    strokePose.push(poseFlag);
+    if (strokeFrames.length > MAX_STROKE_FRAMES) {
+      strokeFrames.shift();
+      strokePose.shift();
+    }
+    els.bufferVal.textContent = `${strokeFrames.length} / ${MAX_STROKE_FRAMES}`;
+
+    // Fast live preview during the stroke (starts at MIN_STROKE_FRAMES instead of 64)
+    if (
+      strokeFrames.length >= MIN_STROKE_FRAMES &&
+      frameCounter % 4 === 0 &&
+      !isInferenceBusy
+    ) {
+      const poseRate = strokePose.reduce((a, b) => a + b, 0) / strokePose.length;
+      if (poseRate >= 0.5) {
+        runInference(strokeFrames.slice(), { commitMode: "live", nowSec });
+      }
+    }
+  } else {
+    // End-of-stroke evaluation: cleanly evaluate the isolated sign when hands pause
+    if (wasActive && strokeFrames.length >= MIN_STROKE_FRAMES) {
+      const poseRate = strokePose.reduce((a, b) => a + b, 0) / strokePose.length;
+      if (poseRate >= 0.5) {
+        const snapshot = strokeFrames.slice();
+        if (isInferenceBusy) {
+          pendingStroke = { frames: snapshot, nowSec };
+        } else {
+          runInference(snapshot, { commitMode: "stroke_end", nowSec });
+        }
+      }
+    }
+    strokeFrames = [];
+    strokePose = [];
+
+    preRollFrames.push(vector);
+    preRollPose.push(poseFlag);
+    if (preRollFrames.length > PRE_ROLL_FRAMES) {
+      preRollFrames.shift();
+      preRollPose.shift();
+    }
+    els.bufferVal.textContent = `0 / ${MAX_STROKE_FRAMES}`;
+
+    subtitles.update(null, false, nowSec);
     syncSubtitleDisplay();
-    if (!els.predictions.querySelector(".empty-state")) {
+    if (!wasActive && !els.predictions.querySelector(".empty-state")) {
       els.predictions.innerHTML = '<div class="empty-state">Waiting for signing motion…</div>';
       els.latencyVal.textContent = "—";
     }
-    return;
   }
 
-  if (
-    frameBuffer.length >= seqLen &&
-    frameCounter % 4 === 0 &&
-    !isInferenceBusy
-  ) {
-    const poseRate =
-      posePresentBuffer.reduce((a, b) => a + b, 0) / posePresentBuffer.length;
-    if (poseRate >= 0.5) {
-      runInference(frameBuffer.slice(), isActive, nowMs / 1000);
-    }
-  }
+  wasActive = isActive;
 }
 
 function syncSubtitleDisplay() {
@@ -655,7 +718,7 @@ function syncSubtitleDisplay() {
   els.subtitleText.classList.remove("placeholder");
 }
 
-async function runInference(framesSnapshot, isActive, nowSec) {
+async function runInference(framesSnapshot, { commitMode, nowSec }) {
   isInferenceBusy = true;
   try {
     const seqLen = modelConfig.feature?.seq_len ?? 64;
@@ -681,12 +744,21 @@ async function runInference(framesSnapshot, isActive, nowSec) {
     const top3 = softmaxTopK(logits, glosses, 3);
     renderPredictions(top3);
 
-    subtitles.update(top3, isActive, nowSec);
+    if (commitMode === "stroke_end") {
+      subtitles.commitStroke(top3, nowSec);
+    } else {
+      subtitles.update(top3, true, nowSec);
+    }
     syncSubtitleDisplay();
   } catch (err) {
     console.error("ONNX inference error:", err);
   } finally {
     isInferenceBusy = false;
+    if (pendingStroke) {
+      const next = pendingStroke;
+      pendingStroke = null;
+      runInference(next.frames, { commitMode: "stroke_end", nowSec: next.nowSec });
+    }
   }
 }
 
