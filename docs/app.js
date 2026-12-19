@@ -435,34 +435,50 @@ function setStatus(text, state = "") {
 
 async function initModels() {
   try {
-    setStatus("Loading model config & ONNX…");
-    const metaResp = await fetch("./models/model.json");
+    setStatus("Loading ONNX & MediaPipe in parallel…");
+    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+
+    const [metaResp, session, vision] = await Promise.all([
+      fetch("./models/model.json"),
+      ort.InferenceSession.create("./models/model.onnx", {
+        executionProviders: ["wasm"],
+      }),
+      FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm"
+      ),
+    ]);
+
     if (!metaResp.ok) throw new Error(`Failed to load model.json (${metaResp.status})`);
     const meta = await metaResp.json();
     modelConfig = JSON.parse(meta.config);
     glosses = JSON.parse(meta.glosses);
     els.vocabVal.textContent = String(glosses.length);
+    ortSession = session;
 
-    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-    ortSession = await ort.InferenceSession.create("./models/model.onnx", {
-      executionProviders: ["wasm"],
-    });
-
-    setStatus("Loading MediaPipe Holistic…");
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm"
+    const seqLen = modelConfig.feature?.seq_len ?? 64;
+    const useVelocity = modelConfig.feature?.use_velocity ?? true;
+    const totalDim = useVelocity ? COORD_DIM * 2 + 2 : BASE_DIM;
+    const warmupTensor = new ort.Tensor(
+      "float32",
+      new Float32Array(seqLen * totalDim),
+      [1, seqLen, totalDim]
     );
-    holistic = await HolisticLandmarker.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task",
-        delegate: "GPU",
-      },
-      runningMode: "VIDEO",
-      minPoseDetectionConfidence: modelConfig.data?.min_pose_confidence ?? 0.5,
-      minHandDetectionConfidence: modelConfig.data?.min_hand_confidence ?? 0.5,
-      minFaceDetectionConfidence: modelConfig.data?.min_face_confidence ?? 0.5,
-    });
+
+    const [landmarker] = await Promise.all([
+      HolisticLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        minPoseDetectionConfidence: modelConfig.data?.min_pose_confidence ?? 0.5,
+        minHandDetectionConfidence: modelConfig.data?.min_hand_confidence ?? 0.5,
+        minFaceDetectionConfidence: modelConfig.data?.min_face_confidence ?? 0.5,
+      }),
+      ortSession.run({ [ortSession.inputNames[0]]: warmupTensor }),
+    ]);
+    holistic = landmarker;
 
     setStatus("Ready (100% in-browser)", "ready");
     els.btnWebcam.disabled = false;
@@ -505,7 +521,7 @@ async function startWebcam() {
   els.viewport.classList.toggle("mirrored", els.toggleMirror.checked);
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
       audio: false,
     });
     els.video.srcObject = stream;
